@@ -1,5 +1,6 @@
 {
   "crons": [
+    { "path": "/api/cron/purge-diagnostics", "schedule": "45 3 * * *" },
     {
       "path": "/api/cron/reconcile-invoices",
       "schedule": "15 3 * * *"

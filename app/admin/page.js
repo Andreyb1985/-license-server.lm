@@ -2,6 +2,7 @@ import { query } from '../../lib/db.js';
 import { maskLicenseKey } from '../../lib/license.js';
 import AdminLicenseForm from './AdminLicenseForm.js';
 import AdminLicensesPanel from './AdminLicensesPanel.js';
+import AdminDiagnosticsPanel from './AdminDiagnosticsPanel.js';
 import { ensureLicenseOperationsTable } from '../../lib/license-audit.js';
 
 export const dynamic = 'force-dynamic';
@@ -257,6 +258,7 @@ export default async function AdminPage({ searchParams }) {
       <AdminLicenseForm adminSecret={secret} />
 
       <AdminLicensesPanel adminSecret={secret} licenses={serializeRows(data.licenses)} stripeMode={stripeMode()} />
+      <AdminDiagnosticsPanel adminSecret={secret} licenses={serializeRows(data.licenses)} />
 
       <section className="panel">
         <div className="panel-head">
