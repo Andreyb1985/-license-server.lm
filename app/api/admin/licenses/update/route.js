@@ -1,6 +1,6 @@
 import { json, readJson, requireAdmin } from '../../../../../lib/http.js';
 import { withTransaction } from '../../../../../lib/db.js';
-import { findLicenseByKey, publicLicenseResponse } from '../../../../../lib/license.js';
+import { adminLicenseStatus, findLicenseByKey, publicLicenseResponse } from '../../../../../lib/license.js';
 import { logLicenseOperation } from '../../../../../lib/license-audit.js';
 
 const ALLOWED_TYPES = new Set(['trial', 'subscription', 'lifetime', 'demo', 'internal']);
@@ -48,6 +48,7 @@ function cleanSeats(value) {
 function adminLicenseResponse(row, message) {
   return {
     ...publicLicenseResponse(row, message),
+    ...adminLicenseStatus(row),
     id: row.id,
     customer_id: row.customer_id,
     activated_machine_id: row.activated_machine_id,
@@ -73,9 +74,10 @@ export async function POST(request) {
     if (!license) return json({ ok: false, message: 'License not found' }, 404);
 
     const type = String(body.type || license.type || '').trim().toLowerCase();
-    const status = String(body.status || license.status || '').trim().toLowerCase();
+    let status = String(body.status || license.status || '').trim().toLowerCase();
     if (!ALLOWED_TYPES.has(type)) throw new Error('type is invalid.');
     if (!ALLOWED_STATUSES.has(status)) throw new Error('status is invalid.');
+    if (type === 'lifetime' && ['trialing', 'active', 'expiring_soon'].includes(status)) status = 'active';
 
     const email = cleanEmail(body.email);
     const companyName = cleanText(body.company_name);

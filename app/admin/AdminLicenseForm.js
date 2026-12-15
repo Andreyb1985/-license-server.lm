@@ -77,6 +77,7 @@ export default function AdminLicenseForm({ adminSecret }) {
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.message || 'Trial konnte nicht aktualisiert werden.');
       setTrialResult(data);
+      router.refresh();
     } catch (err) {
       setTrialError(err.message || 'Trial konnte nicht aktualisiert werden.');
     } finally {

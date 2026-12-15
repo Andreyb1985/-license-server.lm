@@ -1,5 +1,5 @@
 import { query } from '../../lib/db.js';
-import { maskLicenseKey } from '../../lib/license.js';
+import { ACTIVE_STATUSES, adminLicenseStatus, maskLicenseKey } from '../../lib/license.js';
 import AdminLicenseForm from './AdminLicenseForm.js';
 import AdminLicensesPanel from './AdminLicensesPanel.js';
 import AdminDiagnosticsPanel from './AdminDiagnosticsPanel.js';
@@ -7,7 +7,6 @@ import { ensureLicenseOperationsTable } from '../../lib/license-audit.js';
 
 export const dynamic = 'force-dynamic';
 
-const ACTIVE_STATUSES = new Set(['trialing', 'active', 'expiring_soon']);
 const PROBLEM_STATUSES = new Set(['past_due', 'unpaid', 'expired', 'refunded', 'disputed', 'revoked', 'invalid', 'no_connection']);
 
 function isAuthorized(secret) {
@@ -90,7 +89,10 @@ async function loadAdminData() {
     query(
       `select c.id, c.email, c.company_name, c.licensee_address, c.licensee_company_number, c.stripe_customer_id, c.created_at, c.updated_at,
               count(l.id) as license_count,
-              count(l.id) filter (where l.status in ('trialing','active','expiring_soon')) as active_license_count
+              count(l.id) filter (
+                where l.status in ('trialing','active','expiring_soon')
+                  and (l.type <> 'trial' or l.trial_ends_at is null or l.trial_ends_at > now())
+              ) as active_license_count
        from customers c
        left join licenses l on l.customer_id = c.id
        group by c.id
@@ -150,7 +152,7 @@ async function loadAdminData() {
   ]);
 
   return {
-    licenses: licenses.rows,
+    licenses: licenses.rows.map(row => ({ ...row, ...adminLicenseStatus(row) })),
     customers: customers.rows,
     subscriptions: subscriptions.rows,
     checks: checks.rows,

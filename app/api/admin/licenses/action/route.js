@@ -1,6 +1,6 @@
 import { json, readJson, requireAdmin } from '../../../../../lib/http.js';
 import { query, withTransaction } from '../../../../../lib/db.js';
-import { findLicenseByKey, publicLicenseResponse } from '../../../../../lib/license.js';
+import { adminLicenseStatus, findLicenseByKey, publicLicenseResponse } from '../../../../../lib/license.js';
 import { getStripe } from '../../../../../lib/stripe.js';
 import { requireStripeDeleteConfirmation } from '../../../../../lib/license-deletion.js';
 import { logLicenseOperation } from '../../../../../lib/license-audit.js';
@@ -12,6 +12,7 @@ function appendNote(note, line) {
 function adminLicenseResponse(row, message) {
   return {
     ...publicLicenseResponse(row, message),
+    ...adminLicenseStatus(row),
     id: row.id,
     customer_id: row.customer_id,
     activated_machine_id: row.activated_machine_id,

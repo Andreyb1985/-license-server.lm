@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 const ACTIVE_STATUSES = new Set(['trialing', 'active', 'expiring_soon']);
 const PROBLEM_STATUSES = new Set(['past_due', 'unpaid', 'expired', 'refunded', 'disputed', 'revoked', 'invalid', 'no_connection']);
@@ -54,6 +55,7 @@ function fmtDate(value) {
 }
 
 function effectiveTrialEnd(license) {
+  if (license?.type === 'lifetime') return null;
   return license?.trial_ends_at || license?.related_trial_ends_at || null;
 }
 
@@ -70,12 +72,13 @@ function addCalendarMonths(value, months) {
 }
 
 function hasActiveTrialWindow(license) {
+  if (license?.type === 'trial' && !ACTIVE_STATUSES.has(license.status)) return false;
   const value = effectiveTrialEnd(license);
   return value && new Date(value).getTime() > Date.now();
 }
 
 function licenseAccessEndsAt(license) {
-  if (!license) return null;
+  if (!license || license.type === 'lifetime') return null;
   if (license.access_ends_at) return license.access_ends_at;
   const trialEndValue = effectiveTrialEnd(license);
   const trialEnd = trialEndValue ? new Date(trialEndValue) : null;
@@ -132,6 +135,7 @@ function matchesFilter(license, filter) {
 }
 
 export default function AdminLicensesPanel({ adminSecret, licenses, stripeMode = 'live' }) {
+  const router = useRouter();
   const [items, setItems] = useState(licenses || []);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -188,6 +192,7 @@ export default function AdminLicensesPanel({ adminSecret, licenses, stripeMode =
   const selectedAccessEnd = licenseAccessEndsAt(selected);
 
   function replaceLicense(updated) {
+    router.refresh();
     if (updated.status === 'deleted') {
       setItems((current) => current.filter((license) => license.license_key !== updated.license_key));
       setSelectedKey('');
@@ -224,6 +229,10 @@ export default function AdminLicensesPanel({ adminSecret, licenses, stripeMode =
       const form = new FormData(event.currentTarget);
       const payload = Object.fromEntries(form.entries());
       payload.license_key = selected.license_key;
+      // Date inputs show only a day. Keep the exact expiry time on unrelated edits.
+      for (const field of ['trial_ends_at', 'current_period_end']) {
+        if (selected[field] && payload[field] === dateValue(selected[field])) payload[field] = selected[field];
+      }
       const data = await callAdminApi('/api/admin/licenses/update', payload);
       replaceLicense(data);
       setEditing(false);
@@ -387,8 +396,8 @@ export default function AdminLicensesPanel({ adminSecret, licenses, stripeMode =
                     </select>
                   </label>
                   <label>
-                    Status
-                    <select name="status" defaultValue={selected.status || 'active'}>
+                    Gespeicherter Status
+                    <select name="status" defaultValue={selected.stored_status || selected.status || 'active'}>
                       {STATUS_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
                     </select>
                   </label>
