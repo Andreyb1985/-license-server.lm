@@ -82,8 +82,14 @@ and sends it to `/api/license/check`; it never creates valid keys.
   then includes the customer's virtual bank details on the invoice and reconciles
   incoming transfers with the open invoice.
 - Stripe must be configured to send finalized invoices and payment reminders.
-- The Vercel cron `/api/cron/reconcile-invoices` runs daily and marks open,
-  overdue invoice licenses as `past_due`. Configure `CRON_SECRET` in Vercel.
+- Invoice webhooks accept Stripe's nested and legacy subscription references.
+  The server reads the current subscription and latest invoice before updating
+  access, so replayed payment events cannot grant an extra month.
+- The Vercel cron `/api/cron/reconcile-invoices` checks pending invoices and
+  renewals daily at 03:15 UTC. Configure `CRON_SECRET` in Vercel. The same
+  read-only Stripe lookup runs when the desktop checks its subscription or
+  needs a replacement for a trial key on the same machine. If Stripe is
+  unavailable the cron reports failures and leaves those licenses unchanged.
 
 ## Local Run
 

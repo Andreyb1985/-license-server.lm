@@ -2,6 +2,7 @@ import { json, readJson } from '../../../../lib/http.js';
 import { query } from '../../../../lib/db.js';
 import { ACTIVE_STATUSES, findLicenseByKey, publicLicenseResponse } from '../../../../lib/license.js';
 import { logLicenseOperation } from '../../../../lib/license-audit.js';
+import { tryReconcileInvoiceLicense } from '../../../../lib/invoice-reconciliation.js';
 
 export async function POST(request) {
   try {
@@ -11,7 +12,11 @@ export async function POST(request) {
     if (!licenseKey) throw new Error('license_key is required.');
     if (!machineId) throw new Error('machine_id is required.');
 
-    const license = await findLicenseByKey(licenseKey);
+    let license = await findLicenseByKey(licenseKey);
+    if (license?.type === 'subscription' && ['unpaid', 'past_due'].includes(license.status)
+        && (!license.activated_machine_id || license.activated_machine_id === machineId)) {
+      license = await tryReconcileInvoiceLicense(license);
+    }
     if (!license) {
       await logLicenseOperation({ operation: 'license.activate', outcome: 'not_found', source: 'desktop', licenseKey, machineId, request, appVersion: body.app_version });
       return json({ status: 'invalid', active: false, message: 'License not found' }, 404);

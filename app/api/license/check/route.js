@@ -1,8 +1,7 @@
 import { json, readJson } from '../../../../lib/http.js';
 import { query, withTransaction } from '../../../../lib/db.js';
 import { ACTIVE_STATUSES, findLicenseByKey, logLicenseCheck, publicLicenseResponse } from '../../../../lib/license.js';
-import { getStripe } from '../../../../lib/stripe.js';
-import { inspectStripeSubscription } from '../../../../lib/subscription-access.js';
+import { tryReconcileInvoiceLicense } from '../../../../lib/invoice-reconciliation.js';
 import { logLicenseOperation } from '../../../../lib/license-audit.js';
 
 function cleanText(value, maxLength) {
@@ -63,63 +62,6 @@ async function updateLicensee(license, body) {
   });
 }
 
-async function reconcileInvoiceLicense(license) {
-  if (license.type !== 'subscription' || !license.stripe_subscription_id) {
-    return license;
-  }
-
-  try {
-    const paymentState = await inspectStripeSubscription(
-      getStripe(),
-      license.stripe_subscription_id,
-      { currentLicenseStatus: license.status },
-    );
-    if (paymentState.subscription.collection_method !== 'send_invoice') {
-      return license;
-    }
-
-    await withTransaction(async (client) => {
-      await client.query(
-        `update subscriptions
-         set status = $1,
-             current_period_end = $2,
-             latest_invoice_id = $3,
-             latest_invoice_status = $4,
-             latest_invoice_due_at = $5
-         where stripe_subscription_id = $6`,
-        [
-          paymentState.subscription.status,
-          paymentState.currentPeriodEnd,
-          paymentState.latestInvoiceId,
-          paymentState.latestInvoiceStatus,
-          paymentState.latestInvoiceDueAt,
-          license.stripe_subscription_id,
-        ],
-      );
-      await client.query(
-        `update licenses
-         set status = $1,
-             current_period_end = $2
-         where id = $3
-           and status <> 'revoked'`,
-        [
-          paymentState.licenseStatus,
-          paymentState.currentPeriodEnd,
-          license.id,
-        ],
-      );
-    });
-
-    return findLicenseByKey(license.license_key);
-  } catch (error) {
-    console.error(
-      `[license-check] Stripe reconciliation failed for ${license.stripe_subscription_id}:`,
-      error,
-    );
-    return license;
-  }
-}
-
 export async function POST(request) {
   const body = await readJson(request);
   const action = String(body.action || '').trim();
@@ -136,7 +78,10 @@ export async function POST(request) {
       await logLicenseOperation({ operation: 'license.check', outcome: 'not_found', source: 'desktop', licenseKey, machineId, request, appVersion });
       return json({ status: 'invalid', type: 'invalid', active: false, message: 'License not found' }, 404);
     }
-    license = await reconcileInvoiceLicense(license);
+    if (!license.activated_machine_id || license.activated_machine_id === machineId || license.seats > 1) {
+      license = await tryReconcileInvoiceLicense(license);
+      if (!license) throw new Error('License no longer exists.');
+    }
 
     if (action === 'update_licensee') {
       if (!license.activated_machine_id || license.activated_machine_id !== machineId) {
@@ -175,14 +120,22 @@ export async function POST(request) {
            limit 1
          ) related_trial on true
          where l.activated_machine_id = $1
-           and l.status in ('trialing','active','expiring_soon')
+           and l.id <> $2
+           and l.revoked_at is null
            and l.type in ('subscription','lifetime','demo','internal')
-         order by l.created_at desc
+           and (l.status in ('trialing','active','expiring_soon')
+                or (l.type = 'subscription' and l.stripe_subscription_id is not null
+                    and l.status in ('unpaid','past_due')))
+         order by (l.status in ('trialing','active','expiring_soon')) desc, l.created_at desc
          limit 1`,
-        [machineId],
+        [machineId, license.id],
       );
-      if (replacement.rows[0]) {
-        const nextLicense = replacement.rows[0];
+      // The desktop can still hold its old trial key after a missed invoice webhook.
+      let nextLicense = replacement.rows[0];
+      if (nextLicense && !ACTIVE_STATUSES.has(nextLicense.status)) {
+        nextLicense = await tryReconcileInvoiceLicense(nextLicense);
+      }
+      if (nextLicense?.activated_machine_id === machineId && ACTIVE_STATUSES.has(nextLicense.status)) {
         await query(`update licenses set last_check_at = now() where id = $1`, [nextLicense.id]);
         await logLicenseCheck({ licenseKey: nextLicense.license_key, machineId, status: nextLicense.status, request, appVersion });
         await logLicenseOperation({ operation: 'license.check', outcome: 'replacement', source: 'desktop', license: nextLicense, licenseKey, machineId, statusBefore: license.status, statusAfter: nextLicense.status, request, appVersion, details: { replaced_license_key: licenseKey } });

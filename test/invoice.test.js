@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   invoiceDueAt,
   invoiceLicenseStatus,
+  invoiceSubscriptionId,
   stripeSubscriptionId,
 } from '../lib/invoice.js';
 import {
@@ -47,6 +48,9 @@ test('uncollectible and void invoices block the license', () => {
 test('invoice helpers normalize subscription and due date values', () => {
   assert.equal(stripeSubscriptionId('sub_123'), 'sub_123');
   assert.equal(stripeSubscriptionId({ id: 'sub_456' }), 'sub_456');
+  assert.equal(invoiceSubscriptionId({ parent: { subscription_details: { subscription: { id: 'sub_123' } } } }), 'sub_123');
+  assert.equal(invoiceSubscriptionId({ subscription: { id: 'sub_456' } }), 'sub_456');
+  assert.equal(invoiceSubscriptionId({ parent: null }), '');
   assert.equal(invoiceDueAt({ due_date: 1_700_000_000 }), '2023-11-14T22:13:20.000Z');
 });
 
